@@ -1,4 +1,5 @@
 // OPIc Studio • Cloudflare Worker (ES module)
+// Git-based deployment: invite access and owner authentication.
 // Secrets: ANTHROPIC_API_KEY, OPIC_ACCESS_TOKEN, optional OPIC_INVITE_TOKEN. Workers AI binding: AI.
 const origin = "https://jaebo-studio.github.io";
 const headers = {
