@@ -1362,7 +1362,7 @@ function aiSettings(){
  <p class="notice">연결된 Worker · ${esc(aiOrigin)}</p><p class="notice">초대 이용: Cloudflare의 OPIC_INVITE_TOKEN 비밀값을 관리자 암호와 다르게 설정하고 지인에게 초대 코드만 전달하세요. 코드 변경 시 기존 초대 이용은 중단돼요.</p>
  <p role="status" class="notice" id="workerState">${esc(ownerStatus)}</p>
  <div class="tools"><button class="btn" data-personal="forget">연결 해제 및 잠금</button></div>
- <details><summary>성적표 · 첨삭 · AI 출제 연결 방법</summary><p class="notice"><a href="https://github.com/JAEBO-STUDIO/opic-studio/blob/main/cloudflare/worker.js" target="_blank" rel="noopener noreferrer">최신 Worker 코드 열기 ↗</a>에서 코드 전체를 복사하세요. Cloudflare의 기존 Worker → Edit code에서 코드를 교체하고 Deploy를 누른 뒤 여기서 연결을 확인하세요. 기존 키와 AI 바인딩은 그대로 사용합니다.</p></details></section>`;
+ <details><summary>AI 서버 배포 및 연결 안내</summary><p class="notice"><a href="https://github.com/JAEBO-STUDIO/opic-studio/blob/main/cloudflare/worker.js" target="_blank" rel="noopener noreferrer">최신 Worker 코드 열기 ↗</a>에서 최신 코드를 확인할 수 있어요. GitHub main 브랜치의 Worker 코드 변경 시 Cloudflare에서 자동 배포합니다. 배포 완료 후 연결을 다시 확인하세요. API 키와 초대 코드는 Cloudflare의 Variables and Secrets에서 관리하세요.</p></details></section>`;
 }
 async function callWorker(action,body,url=aiOrigin,secret=access){
  if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(url))throw Error('내 Worker의 https://이름.계정.workers.dev 주소를 입력하세요.');
@@ -1536,7 +1536,7 @@ function examOptions(){
 function coachCheck(){
  if(aiBusy)throw Error('현재 요청을 완료한 뒤 다시 시도하세요.');
  if(!access)throw Error('설정에서 초대 코드 또는 관리자 인증을 완료하세요.');
- if(!coachReady)throw Error('Cloudflare에서 최신 worker.js를 배포하고 설정에서 다시 연결하세요.');
+ if(!coachReady)throw Error('Cloudflare 자동 배포가 완료되었는지 확인하고 설정에서 다시 연결하세요.');
 }
 function examMessage(msg){const node=$('#examProgress');if(node)node.textContent=msg;else toast(msg)}
 const normaliseQ=q=>q.toLowerCase().replace(/[^a-z0-9]/g,'');
