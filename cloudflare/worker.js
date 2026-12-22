@@ -1,5 +1,5 @@
 // OPIc Studio • Cloudflare Worker (ES module)
-// Secrets: ANTHROPIC_API_KEY, OPIC_ACCESS_TOKEN. Workers AI binding: AI.
+// Secrets: ANTHROPIC_API_KEY, OPIC_ACCESS_TOKEN, optional OPIC_INVITE_TOKEN. Workers AI binding: AI.
 const origin = "https://jaebo-studio.github.io";
 const headers = {
   "Access-Control-Allow-Origin": origin,
@@ -114,9 +114,14 @@ export default {
     if(fromCookie&&path==='/logout')return cookieReply({locked:true});
     const given=encode(auth),expected=encode('Bearer '+token);
     const direct=given.length===expected.length&&crypto.subtle.timingSafeEqual(given,expected);
-    if(!direct&&!(fromCookie&&await validSession(request,token,host)))return fail(fromCookie?'자동 로그인이 만료됐어요. 다시 인증하세요.':'연결 암호를 확인하세요.',401);
-    if(path==='/remember')return direct?startSession(token,host):fail('다시 인증하세요.',403);
-    if(path==='/check')return reply({opic:1,coach:1,remember:1,discovery:1,writing:!!env.ANTHROPIC_API_KEY,speech:!!env.AI?.run});
+    const owner=direct||(fromCookie&&await validSession(request,token,host));
+    const inviteToken=env.OPIC_INVITE_TOKEN;
+    const inviteEnabled=/^[A-Za-z0-9_-]{32,128}$/.test(inviteToken||"")&&!inviteToken.startsWith("sk-")&&inviteToken!==token;
+    const inviteExpected=encode('Invite '+(inviteEnabled?inviteToken:''));
+    const guest=inviteEnabled&&given.length===inviteExpected.length&&crypto.subtle.timingSafeEqual(given,inviteExpected);
+    if(!owner&&!guest)return fail(auth.startsWith('Invite ')?(inviteEnabled?'초대 코드를 확인하세요.':'초대 이용이 아직 설정되지 않았어요.'):fromCookie?'자동 로그인이 만료됐어요. 다시 인증하세요.':'연결 암호를 확인하세요.',401);
+    if(path==='/remember')return direct?startSession(token,host):fail('관리자 인증이 필요해요.',403);
+    if(path==='/check')return reply({opic:1,coach:1,remember:owner?1:0,role:owner?'owner':'guest',discovery:1,writing:!!env.ANTHROPIC_API_KEY,speech:!!env.AI?.run});
     if(path!=="/write"&&path!=="/speech"&&!Object.hasOwn(prompts,path))return fail("지원하지 않는 기능입니다.",404);
     const limit=path==="/speech"?12*1024*1024:120000;
     if(!request.body||Number(request.headers.get("content-length"))>limit)return fail("입력 크기를 확인하세요.",413);

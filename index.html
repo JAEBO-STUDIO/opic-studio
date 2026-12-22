@@ -1329,9 +1329,11 @@ async function isOwnerServer(url){
  const sum=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url));
  return Array.from(new Uint8Array(sum),x=>x.toString(16).padStart(2,'0')).join('')==='92e4e9d716a7b8fe8431d6cdb6761c0baf28ac1c70cabf167a83a98d5fbfbfaf';
 }
+const guestAccess=secret=>typeof secret==='string'&&secret.startsWith('Invite ');
+const inviteOrigin='https://opic-ai.wogns3902.workers.dev';
 function ownerSettings(){
- if(access)return aiSettings()+usageView();
- if(location.hash!=='#owner')return '';
+ if(access)return guestAccess(access)?`<section class="card" style="margin-bottom:16px"><h3>AI 초대 이용</h3><p class="notice">초대 인증 완료 · 이 탭에서 AI 기능을 이용할 수 있어요. 새로고침하면 다시 인증해야 해요.</p><div class="tools"><button class="btn" data-personal="forget">연결 해제</button></div></section>`:aiSettings()+usageView();
+ if(location.hash!=='#owner')return `<section class="card" style="margin-bottom:16px"><h3>AI 초대 이용</h3><p class="notice">관리자에게 받은 초대 코드로 AI 영작, 출제, 음성 인식, 성적표와 첨삭을 이용할 수 있어요. 입력한 답변이나 녹음은 해당 AI 서비스에 전송됩니다.</p><label class="fieldlabel" for="inviteCode">초대 코드</label><input type="password" id="inviteCode" autocomplete="off" placeholder="초대 코드 입력"><div class="tools"><button class="btn primary" data-personal="invite">초대 인증</button></div><p role="status" class="notice" id="workerState"></p></section>`;
  return `<section class="card" style="margin-bottom:16px"><h3>관리자 인증</h3>
  <label class="fieldlabel" for="workerOrigin">Worker 주소</label>
  <input type="url" id="workerOrigin" placeholder="https://opic-ai.example.workers.dev" value="${esc(aiOrigin)}" autocomplete="off">
@@ -1357,21 +1359,21 @@ window.addEventListener('pageshow',e=>{if(e.persisted){if(page==='settings')rend
 function aiSettings(){
  return `<section class="card" style="margin-bottom:16px"><h3>AI 연결</h3>
  <p class="notice">경험 은행에서 AI 자동 영작을 누르면 선택한 경험과 영어 표현을 Claude에 보냅니다. AI 음성 인식을 누르면 해당 녹음만 Cloudflare에 보냅니다. 사용량에 따라 비용이 발생할 수 있어요.</p>
- <p class="notice">연결된 Worker · ${esc(aiOrigin)}</p>
+ <p class="notice">연결된 Worker · ${esc(aiOrigin)}</p><p class="notice">초대 이용: Cloudflare의 OPIC_INVITE_TOKEN 비밀값을 관리자 암호와 다르게 설정하고 지인에게 초대 코드만 전달하세요. 코드 변경 시 기존 초대 이용은 중단돼요.</p>
  <p role="status" class="notice" id="workerState">${esc(ownerStatus)}</p>
  <div class="tools"><button class="btn" data-personal="forget">연결 해제 및 잠금</button></div>
  <details><summary>성적표 · 첨삭 · AI 출제 연결 방법</summary><p class="notice"><a href="https://github.com/JAEBO-STUDIO/opic-studio/blob/main/cloudflare/worker.js" target="_blank" rel="noopener noreferrer">최신 Worker 코드 열기 ↗</a>에서 코드 전체를 복사하세요. Cloudflare의 기존 Worker → Edit code에서 코드를 교체하고 Deploy를 누른 뒤 여기서 연결을 확인하세요. 기존 키와 AI 바인딩은 그대로 사용합니다.</p></details></section>`;
 }
 async function callWorker(action,body,url=aiOrigin,secret=access){
  if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(url))throw Error('내 Worker의 https://이름.계정.workers.dev 주소를 입력하세요.');
- const sessionAuth=secret===cookieAccess;
- if(!sessionAuth&&(!/^[A-Za-z0-9_-]{32,128}$/.test(secret)||secret.startsWith('sk-')))throw Error('API 키 대신 별도로 만든 32~128자 연결 암호를 입력하세요.');
+ const sessionAuth=secret===cookieAccess,inviteAuth=guestAccess(secret),rawSecret=inviteAuth?secret.slice(7):secret;
+ if(!sessionAuth&&(!/^[A-Za-z0-9_-]{32,128}$/.test(rawSecret)||rawSecret.startsWith('sk-')))throw Error('API 키 대신 별도로 만든 32~128자 연결 암호를 입력하세요.');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
  try{
-  const r=await fetch(url+'/'+action,{method:'POST',redirect:'error',credentials:sessionAuth||action==='remember'?'include':'omit',referrerPolicy:'no-referrer',headers:{Authorization:sessionAuth?'OPIC-Session':'Bearer '+secret,'Content-Type':'text/plain'},body,signal:controller.signal});
+  const r=await fetch(url+'/'+action,{method:'POST',redirect:'error',credentials:sessionAuth||action==='remember'?'include':'omit',referrerPolicy:'no-referrer',headers:{Authorization:sessionAuth?'OPIC-Session':inviteAuth?secret:'Bearer '+secret,'Content-Type':'text/plain'},body,signal:controller.signal});
   const data=await r.json();
   if(!r.ok){
-   if(sessionAuth&&r.status===401&&access===cookieAccess){resetOwner();store(savedOwner,false);if(page==='settings')render()}
+   if(r.status===401&&((sessionAuth&&access===cookieAccess)||(inviteAuth&&access===secret))){resetOwner();store(savedOwner,false);if(page==='settings')render()}
    throw Object.assign(Error(data.error||'AI 요청에 실패했어요.'),{status:r.status});
   }
   return data;
@@ -1418,10 +1420,24 @@ async function personalAction(b){
   }
   return;
  }
- if(action!=='check'&&!access){toast('이 기능은 관리자 인증 후 사용할 수 있어요.');return}
+ if(action!=='check'&&action!=='invite'&&!access){toast('설정에서 초대 코드 또는 관리자 인증을 완료하세요.');return}
  const label=b.textContent;
  aiBusy=true;b.disabled=true;b.textContent='처리 중…';
  try{
+  if(action==='invite'){
+   if(page!=='settings'||access||!state)return;
+   const field=$('#inviteCode'),code=field?.value.trim()||'';
+   if(!/^[A-Za-z0-9_-]{32,128}$/.test(code)||code.startsWith('sk-'))throw Error('초대 코드를 확인하세요.');
+   field.value='';
+   const epoch=++ownerEpoch,credential='Invite '+code;
+   if(!await isOwnerServer(inviteOrigin))throw Error('등록된 Worker 주소를 확인하세요.');
+   const r=await callWorker('check','',inviteOrigin,credential);
+   if(epoch!==ownerEpoch||page!=='settings'||access)return;
+   if(r.opic!==1||r.role!=='guest')throw Error('초대 기능이 활성화된 Worker를 확인하세요.');
+   store(savedOwner,false);
+   enableOwner(inviteOrigin,credential,r,'초대 인증 완료');
+   return;
+  }
   if(action==='check'){
    if(location.hash!=='#owner'||access||!state)return;
    const epoch=++ownerEpoch,remember=$('#rememberOwner').checked;
@@ -1489,7 +1505,7 @@ async function personalAction(b){
    a.text=values.text;render();
    if(page==='review'){const item=document.querySelectorAll('#main .reviewitem')[i];if(item)item.open=true}
   });
- }catch(e){if(action==='check'&&state)state.textContent=e.message;else alert(e.message)}
+ }catch(e){if((action==='check'||action==='invite')&&state)state.textContent=e.message;else alert(e.message)}
  finally{aiBusy=false;b.disabled=false;b.textContent=label}
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-personal]');if(b)personalAction(b)});
@@ -1519,7 +1535,7 @@ function examOptions(){
 }
 function coachCheck(){
  if(aiBusy)throw Error('현재 요청을 완료한 뒤 다시 시도하세요.');
- if(!access)throw Error('이 기능은 관리자 인증 후 사용할 수 있어요.');
+ if(!access)throw Error('설정에서 초대 코드 또는 관리자 인증을 완료하세요.');
  if(!coachReady)throw Error('Cloudflare에서 최신 worker.js를 배포하고 설정에서 다시 연결하세요.');
 }
 function examMessage(msg){const node=$('#examProgress');if(node)node.textContent=msg;else toast(msg)}
